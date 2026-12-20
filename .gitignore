@@ -1,0 +1,26 @@
+﻿# Dependencies and build output
+node_modules/
+dist/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local runtime state
+runs/*.json
+runs/*.encrypted
+runs/*.json.checkpoints.jsonl
+
+# Generated logs and reports
+logs/*
+!logs/.gitkeep
+reports/*
+!reports/.gitkeep
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/

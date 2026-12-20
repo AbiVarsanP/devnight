@@ -58,5 +58,9 @@ jobs:
           args: >
             -Dsonar.organization=abivarsanp
             -Dsonar.projectKey=AbiVarsanP_devnight
+            -Dsonar.sources=src
+            -Dsonar.tests=tests
+            -Dsonar.test.inclusions=tests/**
+            -Dsonar.coverage.exclusions=tests/**
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.qualitygate.wait=true

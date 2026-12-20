@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const mocks = vi.hoisted(() => ({
+  runCycle: vi.fn(),
+}));
+
+vi.mock("../../src/controller.js", () => ({
+  runMaintenanceCycleLocked: mocks.runCycle,
+}));
+
+import { runSupervisor } from "../../src/supervisor.js";
+import type { DevNightConfig } from "../../src/config/env.js";
+
+describe("DevNight supervisor", () => {
+  let directory: string;
+
+  const config: DevNightConfig = {
+    githubOwner: "test-owner",
+    githubRepo: "test-repo",
+    workspacePath: ".",
+    scanIntervalMs: 60_000,
+  };
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), "devnight-supervisor-"));
+    vi.clearAllMocks();
+    mocks.runCycle.mockResolvedValue("succeeded");
+  });
+
+  afterEach(async () => {
+    process.removeAllListeners("SIGINT");
+    process.removeAllListeners("SIGTERM");
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("runs a cycle and records session completion", async () => {
+    const logFilePath = join(directory, "logs", "session.jsonl");
+
+    await runSupervisor(config, {
+      durationMs: 1000,
+      storageDirectory: join(directory, "runs"),
+      logFilePath,
+    });
+
+    expect(mocks.runCycle).toHaveBeenCalledTimes(1);
+
+    const events = (await readFile(logFilePath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    expect(events.map((event) => event.event)).toEqual([
+      "session_started",
+      "cycle_started",
+      "cycle_completed",
+      "session_stopped",
+    ]);
+    expect(events[2].status).toBe("succeeded");
+    expect(events[3].reason).toBe("duration_elapsed");
+  });
+
+  it("gracefully stops after Ctrl+C without starting another cycle", async () => {
+    const logFilePath = join(directory, "logs", "session.jsonl");
+
+    mocks.runCycle.mockImplementation(async () => {
+      process.emit("SIGINT");
+      return "waiting";
+    });
+
+    await runSupervisor(config, {
+      durationMs: 60_000,
+      storageDirectory: join(directory, "runs"),
+      logFilePath,
+    });
+
+    expect(mocks.runCycle).toHaveBeenCalledTimes(1);
+
+    const events = (await readFile(logFilePath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    expect(events.at(-1).event).toBe("session_stopped");
+    expect(events.at(-1).reason).toBe("graceful_shutdown");
+  });
+
+  it("rejects an invalid session duration", async () => {
+    await expect(
+      runSupervisor(config, {
+        durationMs: 0,
+        storageDirectory: join(directory, "runs"),
+        logFilePath: join(directory, "logs", "session.jsonl"),
+      }),
+    ).rejects.toThrow("Session duration must be a positive number.");
+
+    expect(mocks.runCycle).not.toHaveBeenCalled();
+  });
+});

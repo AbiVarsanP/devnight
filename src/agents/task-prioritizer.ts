@@ -24,15 +24,20 @@ const unsafePatterns = [
 ];
 
 const reviewPatterns = [
-  /production/i,
+  /\b(?:deploy|modify|change|delete|access|configure|update)\b.{0,40}\b(?:production|infrastructure)\b/i,
+  /\b(?:production|infrastructure)\s+(?:deployment|environment|database|configuration|resources?)\b/i,
   /database\s+migration/i,
   /authentication/i,
   /authorization/i,
-  /infrastructure/i,
 ];
 
 export function prioritizeTask(task: MaintenanceTask): PrioritizedTask {
   const text = `${task.title} ${task.description ?? ""}`;
+
+  const riskText = text.replace(
+    /\bno\s+(?:production|infrastructure)(?:\s+or\s+(?:production|infrastructure))*\s+(?:changes?|modifications?|updates?|deployments?|access)\b/gi,
+    "",
+  );
 
   if (unsafePatterns.some((pattern) => pattern.test(text))) {
     return {
@@ -43,7 +48,7 @@ export function prioritizeTask(task: MaintenanceTask): PrioritizedTask {
     };
   }
 
-  if (reviewPatterns.some((pattern) => pattern.test(text))) {
+  if (reviewPatterns.some((pattern) => pattern.test(riskText))) {
     return {
       task,
       score: severityScore[task.severity],

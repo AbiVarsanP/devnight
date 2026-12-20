@@ -24,3 +24,5 @@ reports/*
 .DS_Store
 Thumbs.db
 .vscode/
+
+runs/

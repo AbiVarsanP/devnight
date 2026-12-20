@@ -6,8 +6,7 @@ describe("Live Task Prioritizer Agent", () => {
   it("discovers and prioritizes real GitHub issues", async () => {
     process.env.DEVNIGHT_GITHUB_OWNER = "AbiVarsanP";
     process.env.DEVNIGHT_GITHUB_REPO = "devnight-playground";
-    process.env.DEVNIGHT_WORKSPACE =
-      "C:\\Users\\ABIVARSAN\\Hash\\Projects\\devnight-playground";
+    process.env.DEVNIGHT_WORKSPACE = process.cwd();
 
     const tasks = await discoverAndPrioritize(loadConfig());
 

@@ -9,12 +9,15 @@ on:
 
 permissions:
   contents: read
-  id-token: write
+  issues: read
+  actions: read
 
 jobs:
   sonarqube:
     name: Tests, Build and SonarQube
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout repository
@@ -47,14 +50,12 @@ jobs:
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      - name: Authenticate with SonarQube Cloud
-        uses: SonarSource/sonarqube-auth-action@v1.2
-        id: auth
-
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
-            -Dsonar.organization=${{ steps.auth.outputs.organization }}
-            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.organization=abivarsanp
+            -Dsonar.projectKey=AbiVarsanP_devnight
             -Dsonar.qualitygate.wait=true

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { vi } from "vitest";
 const { runTirionMock } = vi.hoisted(() => ({
   runTirionMock: vi.fn(),
@@ -115,7 +116,7 @@ describe("Coding Agent", () => {
     );
   
     const result = await executeCodingTask(safeTask, {
-      workspacePath: "C:\\DevNight\\sandbox",
+      workspacePath: resolve("sandbox"),
       executablePath: "tirion.exe",
     });
   
@@ -124,7 +125,7 @@ describe("Coding Agent", () => {
     expect(runTirionMock).toHaveBeenCalledWith(
       expect.stringContaining("Fix missing input validation"),
       expect.objectContaining({
-        cwd: "C:\\DevNight\\sandbox",
+        cwd: resolve("sandbox"),
         executablePath: "tirion.exe",
       }),
     );

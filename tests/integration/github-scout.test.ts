@@ -6,8 +6,7 @@ describe("GitHub Repository Scout integration", () => {
   it("scans the configured GitHub repository", async () => {
     process.env.DEVNIGHT_GITHUB_OWNER = "AbiVarsanP";
     process.env.DEVNIGHT_GITHUB_REPO = "devnight-playground";
-    process.env.DEVNIGHT_WORKSPACE =
-      "C:\\Users\\ABIVARSAN\\Hash\\Projects\\devnight-playground";
+    process.env.DEVNIGHT_WORKSPACE = process.cwd();
 
     const config = loadConfig();
     const tasks = await scanRepository(config);

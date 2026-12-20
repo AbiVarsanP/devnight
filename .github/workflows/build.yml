@@ -34,8 +34,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Run tests
-        run: npm test
+      - name: Run tests with coverage
+        run: npm run test:coverage
 
       - name: TypeScript typecheck
         run: npm run typecheck
@@ -58,4 +58,5 @@ jobs:
           args: >
             -Dsonar.organization=abivarsanp
             -Dsonar.projectKey=AbiVarsanP_devnight
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info
             -Dsonar.qualitygate.wait=true

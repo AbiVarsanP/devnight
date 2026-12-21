@@ -124,7 +124,7 @@ export class TaskLedger {
 
     const existing = this.document.entries[taskId];
 
-    if (!existing || existing.status !== "pending") {
+    if (existing?.status !== "pending") {
       throw new Error(
         `Task ${taskId} cannot be classified from its current status.`,
       );

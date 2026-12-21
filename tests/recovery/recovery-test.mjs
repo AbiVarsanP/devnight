@@ -1,4 +1,11 @@
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import {
   createOmega,
   defineWorkflow,
@@ -14,9 +21,12 @@ import {
   continueWorkflowRunRecord,
 } from "@future-agi/omega-core";
 
-const STORE_PATH = "./runs/recovery-store-v2.json";
-const EVENTS_PATH = "./runs/recovery-events-v2.jsonl";
-const THREAD_ID = "devnight-recovery-demo";
+const RECOVERY_DIR = resolve(process.env.DEVNIGHT_RECOVERY_DIR ?? "./runs/recovery-isolated");
+mkdirSync(RECOVERY_DIR, { recursive: true });
+
+const STORE_PATH = join(RECOVERY_DIR, "recovery-store-v2.json");
+const EVENTS_PATH = join(RECOVERY_DIR, "recovery-events-v2.jsonl");
+const THREAD_ID = "devnight-recovery-isolated-demo";
 
 const store = new FileWorkflowRunStore(STORE_PATH);
 const checkpointer = createWorkflowCheckpointer({
@@ -71,7 +81,9 @@ const workflow = defineWorkflow({
 
 const app = createOmega({
   journal: {
-    store: new FileOmegaDurableTaskJournalStore("./runs/recovery-tool-journal-v2.json"),
+    store: new FileOmegaDurableTaskJournalStore(
+      join(RECOVERY_DIR, "recovery-tool-journal-v2.json"),
+    ),
     runId: THREAD_ID,
   },
 });

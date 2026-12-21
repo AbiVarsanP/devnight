@@ -382,9 +382,15 @@ export async function runSupervisor(
           cyclesStarted: cycleNumber,
         };
 
-        const existingStoppedEvent = sessionEvents.find(
-          (event) => event.event === "session_stopped",
+        const lastResumeIndex = sessionEvents.reduce(
+          (latest, event, index) =>
+            event.event === "session_resumed" ? index : latest,
+          -1,
         );
+
+        const existingStoppedEvent = sessionEvents
+          .slice(lastResumeIndex + 1)
+          .find((event) => event.event === "session_stopped");
 
         if (!existingStoppedEvent) {
           sessionEvents.push(stoppedEvent);

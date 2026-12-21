@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CodingBudget } from "../../src/storage/coding-budget.js";
@@ -145,6 +145,27 @@ describe("DevNight supervisor", () => {
 
     expect(codingBudget.remainingAttempts).toBe(0);
 
+    const sessionDirectory = join(
+      storageDirectory,
+      "sessions",
+      sessionId,
+    );
+
+    await writeFile(
+      join(sessionDirectory, "events.jsonl"),
+      `${JSON.stringify({
+        event: "session_started",
+        sessionId,
+        timestamp: new Date().toISOString(),
+      })}\n${JSON.stringify({
+        event: "session_stopped",
+        sessionId,
+        timestamp: new Date().toISOString(),
+        reason: "previous_shutdown",
+      })}\n`,
+      "utf8",
+    );
+
     const logFilePath = join(directory, "logs", "session.jsonl");
 
     await runSupervisor(config, {
@@ -162,11 +183,12 @@ describe("DevNight supervisor", () => {
 
     expect(events.some((event) => event.event === "session_resumed")).toBe(true);
 
-    const stoppedEvent = events.find(
+    const stoppedEvents = events.filter(
       (event) => event.event === "session_stopped",
     );
 
-    expect(stoppedEvent?.reason).toBe("coding_budget_exhausted");
+    expect(stoppedEvents).toHaveLength(1);
+    expect(stoppedEvents[0].reason).toBe("coding_budget_exhausted");
   });
 
   it("rejects an invalid session duration", async () => {

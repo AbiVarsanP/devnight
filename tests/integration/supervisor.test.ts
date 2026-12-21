@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CodingBudget } from "../../src/storage/coding-budget.js";
+import { SessionState } from "../../src/storage/session-state.js";
 
 const mocks = vi.hoisted(() => ({
   runCycle: vi.fn(),
@@ -115,6 +117,56 @@ describe("DevNight supervisor", () => {
 
     expect(events.at(-1).event).toBe("session_stopped");
     expect(events.at(-1).reason).toBe("graceful_shutdown");
+  });
+
+  it("does not start a cycle when a resumed session has exhausted its coding budget", async () => {
+    const storageDirectory = join(directory, "runs");
+    const sessionState = new SessionState(
+      join(storageDirectory, "active-session.json"),
+    );
+
+    const initialization = await sessionState.initialize(60_000);
+    const sessionId = initialization.state.sessionId;
+
+    const codingBudget = new CodingBudget(
+      join(
+        storageDirectory,
+        "sessions",
+        sessionId,
+        "coding-budget.json",
+      ),
+    );
+
+    await codingBudget.initialize();
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await codingBudget.reserveAttempt();
+    }
+
+    expect(codingBudget.remainingAttempts).toBe(0);
+
+    const logFilePath = join(directory, "logs", "session.jsonl");
+
+    await runSupervisor(config, {
+      durationMs: 60_000,
+      storageDirectory,
+      logFilePath,
+    });
+
+    expect(mocks.runCycle).not.toHaveBeenCalled();
+
+    const events = (await readFile(logFilePath, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+
+    expect(events.some((event) => event.event === "session_resumed")).toBe(true);
+
+    const stoppedEvent = events.find(
+      (event) => event.event === "session_stopped",
+    );
+
+    expect(stoppedEvent?.reason).toBe("coding_budget_exhausted");
   });
 
   it("rejects an invalid session duration", async () => {

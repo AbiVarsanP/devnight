@@ -12,7 +12,7 @@ import { prioritizeTasks } from "../agents/task-prioritizer.js";
 import { executeCodingTask } from "../agents/coding-agent.js";
 import { inspectQuality } from "../agents/quality-inspector.js";
 import { generateMorningReport } from "../agents/morning-reporter.js";
-
+import type { CodingBudget } from "../storage/coding-budget.js";
 import type { MaintenanceTask } from "../tools/repository-scout.js";
 import type { PrioritizedTask } from "../agents/task-prioritizer.js";
 import type {
@@ -156,6 +156,7 @@ interface CodingOutput {
 export function createDevNightTools(
   config: DevNightConfig,
   ledger?: TaskLedger,
+  codingBudget?: CodingBudget,
 ) {
   // Step 1: Discover repository tasks once.
   const scoutTool: ToolDefinition<JsonObject, JsonObject> = {
@@ -230,6 +231,11 @@ export function createDevNightTools(
 
       if (task.decision !== "AUTO_FIX") {
         throw new Error("Coding Agent only accepts AUTO_FIX tasks.");
+      }
+
+      // Reserve the session-wide coding attempt before invoking Tirion.
+      if (codingBudget) {
+        await codingBudget.reserveAttempt();
       }
 
       if (ledger) {

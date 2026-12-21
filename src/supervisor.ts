@@ -1,14 +1,17 @@
-import { randomUUID } from "node:crypto";
+
 import {
   mkdir,
+  readFile,
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { DevNightConfig } from "./config/env.js";
+import { runMaintenanceCycleLocked } from "./controller.js";
+import { CodingBudget } from "./storage/coding-budget.js";
+import { SessionState } from "./storage/session-state.js";
 import { TaskLedger } from "./storage/task-ledger.js";
 import { acquireProcessLock } from "./storage/process-lock.js";
-import { runMaintenanceCycleLocked } from "./controller.js";
 import { SessionLogger } from "./services/session-logger.js";
 import {
   generateSessionReport,
@@ -16,6 +19,7 @@ import {
 } from "./services/session-report.js";
 
 export const DEFAULT_SESSION_DURATION_MS = 6 * 60 * 60 * 1000;
+export const MAX_CONSECUTIVE_CYCLE_FAILURES = 3;
 
 export interface SupervisorOptions {
   durationMs?: number;
@@ -42,6 +46,40 @@ function waitForNextCycle(
   });
 }
 
+async function loadSessionEvents(
+  filePath: string,
+  sessionId: string,
+): Promise<SessionEvent[]> {
+  try {
+    const raw = await readFile(filePath, "utf8");
+
+    return raw
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0)
+      .map((line) => {
+        const event: unknown = JSON.parse(line);
+
+        if (
+          !event ||
+          typeof event !== "object" ||
+          (event as SessionEvent).sessionId !== sessionId ||
+          typeof (event as SessionEvent).event !== "string" ||
+          typeof (event as SessionEvent).timestamp !== "string"
+        ) {
+          throw new Error("Session event log contains an invalid record.");
+        }
+
+        return event as SessionEvent;
+      });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
+    }
+
+    throw error;
+  }
+}
+
 export async function runSupervisor(
   config: DevNightConfig,
   options: SupervisorOptions = {},
@@ -51,27 +89,20 @@ export async function runSupervisor(
   const storageDirectory = options.storageDirectory ?? "./runs";
   const logFilePath = options.logFilePath ?? "./logs/sessions.jsonl";
 
-  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+  if (!Number.isSafeInteger(durationMs) || durationMs <= 0) {
     throw new Error("Session duration must be a positive number.");
   }
 
   await mkdir(storageDirectory, { recursive: true });
   await mkdir(dirname(logFilePath), { recursive: true });
 
-  const sessionId = randomUUID();
-  const sessionDirectory = join(
-    storageDirectory,
-    "sessions",
-    sessionId,
-  );
-
-  await mkdir(sessionDirectory, { recursive: true });
+  let sessionId = "";
+  let sessionDirectory = "";
+  let sessionLogger: SessionLogger | undefined;
+  let sessionState: SessionState | undefined;
 
   const logger = new SessionLogger(logFilePath);
-  const sessionLogger = new SessionLogger(
-    join(sessionDirectory, "events.jsonl"),
-  );
-  const sessionEvents: SessionEvent[] = [];
+  let sessionEvents: SessionEvent[] = [];
 
   const recordEvent = async (
     event: string,
@@ -88,7 +119,7 @@ export async function runSupervisor(
 
     await Promise.all([
       logger.log(event, sessionId, details),
-      sessionLogger.log(event, sessionId, details),
+      sessionLogger?.log(event, sessionId, details),
     ]);
   };
 
@@ -109,47 +140,108 @@ export async function runSupervisor(
 
   process.on("SIGINT", onSigint);
   process.on("SIGTERM", onSigterm);
+
   options.signal?.addEventListener("abort", onExternalAbort, {
     once: true,
   });
 
+  if (options.signal?.aborted) {
+    requestShutdown();
+  }
+
   let lock: Awaited<ReturnType<typeof acquireProcessLock>> | undefined;
   let startedAtMs: number | undefined;
   let startedAt: string | undefined;
+  let endsAt: number | undefined;
   let cycleNumber = 0;
   let sessionFailure: unknown;
   let ledger: TaskLedger | undefined;
+  let stopReason: string | undefined;
 
   try {
     lock = await acquireProcessLock(
       join(storageDirectory, "controller.lock"),
     );
 
+    sessionState = new SessionState(
+      join(storageDirectory, "active-session.json"),
+    );
+
+    const initialization = await sessionState.initialize(durationMs);
+    const state = initialization.state;
+
+    sessionId = state.sessionId;
+    sessionDirectory = join(storageDirectory, "sessions", sessionId);
+
+    await mkdir(sessionDirectory, { recursive: true });
+
+    const eventsPath = join(sessionDirectory, "events.jsonl");
+
+    sessionLogger = new SessionLogger(eventsPath);
+
+    sessionEvents = await loadSessionEvents(eventsPath, sessionId);
+
+    const codingBudget = new CodingBudget(
+      join(sessionDirectory, "coding-budget.json"),
+    );
+
+    await codingBudget.initialize();
+
+    startedAt = state.startedAt;
+    startedAtMs = Date.parse(state.startedAt);
+    endsAt = Date.parse(state.endsAt);
+    cycleNumber = state.cycleNumber;
+
+    if (
+      !Number.isFinite(startedAtMs) ||
+      !Number.isFinite(endsAt) ||
+      endsAt <= startedAtMs
+    ) {
+      throw new Error("Persisted session timestamps are invalid.");
+    }
+
     ledger = new TaskLedger(
       join(storageDirectory, "task-ledger.json"),
     );
+
     await ledger.initialize();
-    startedAtMs = Date.now();
-    startedAt = new Date(startedAtMs).toISOString();
 
-    const endsAt = startedAtMs + durationMs;
-
-    await recordEvent("session_started", {
-      repository: `${config.githubOwner}/${config.githubRepo}`,
-      durationMs,
-      plannedEndAt: new Date(endsAt).toISOString(),
-      scanIntervalMs: config.scanIntervalMs,
-    });
+    await recordEvent(
+      initialization.resumed ? "session_resumed" : "session_started",
+      {
+        repository: `${config.githubOwner}/${config.githubRepo}`,
+        durationMs: state.durationMs,
+        plannedEndAt: state.endsAt,
+        scanIntervalMs: config.scanIntervalMs,
+        resumed: initialization.resumed,
+      },
+    );
 
     console.log("\n=== DevNight Supervisor ===");
     console.log(`Session: ${sessionId}`);
-    console.log(`Duration: ${durationMs / 3_600_000} hours`);
+    console.log(
+      initialization.resumed
+        ? "Mode: Resumed session"
+        : "Mode: New session",
+    );
+    console.log(`Original start: ${startedAt}`);
+    console.log(`Planned end: ${state.endsAt}`);
     console.log(`Scan interval: ${config.scanIntervalMs / 1000} seconds`);
+    console.log(`Coding attempts remaining: ${codingBudget.remainingAttempts}`);
     console.log(`Repository: ${config.githubOwner}/${config.githubRepo}`);
 
     while (!shutdown.signal.aborted && Date.now() < endsAt) {
+      if (codingBudget.remainingAttempts <= 0) {
+        stopReason = "coding_budget_exhausted";
+        console.log("Session coding-attempt budget exhausted. No new cycle will start.");
+        break;
+      }
+
       cycleNumber += 1;
+
       const cycleStartedAt = new Date().toISOString();
+
+      await sessionState.recordCycleStarted();
 
       await recordEvent("cycle_started", {
         cycleNumber,
@@ -164,14 +256,8 @@ export async function runSupervisor(
           ledger,
           storageDirectory,
           shutdown.signal,
+          codingBudget,
         );
-
-        await recordEvent("cycle_completed", {
-          cycleNumber,
-          status,
-          startedAt: cycleStartedAt,
-          endedAt: new Date().toISOString(),
-        });
 
         if (status === "waiting" || status === "stopped") {
           if (!shutdown.signal.aborted) {
@@ -179,11 +265,23 @@ export async function runSupervisor(
               `Unexpected ${status} cycle without a shutdown request.`,
             );
           }
+
           break;
         }
+
+        await sessionState.recordCycleSuccess();
+
+        await recordEvent("cycle_completed", {
+          cycleNumber,
+          status,
+          startedAt: cycleStartedAt,
+          endedAt: new Date().toISOString(),
+        });
       } catch (error) {
         const message =
           error instanceof Error ? error.message : String(error);
+
+        await sessionState.recordCycleFailure();
 
         await recordEvent("cycle_failed", {
           cycleNumber,
@@ -193,7 +291,31 @@ export async function runSupervisor(
 
         console.error(`Cycle ${cycleNumber} failed: ${message}`);
 
-        if (shutdown.signal.aborted) break;
+        if (shutdown.signal.aborted) {
+          break;
+        }
+
+        const currentState = sessionState.getState();
+
+        if (
+          currentState.consecutiveFailures >=
+          MAX_CONSECUTIVE_CYCLE_FAILURES
+        ) {
+          stopReason = "consecutive_failures";
+
+          console.error(
+            `Circuit breaker opened after ${MAX_CONSECUTIVE_CYCLE_FAILURES} consecutive failures.`,
+          );
+
+          break;
+        }
+      }
+
+      if (codingBudget.remainingAttempts <= 0) {
+        stopReason = "coding_budget_exhausted";
+
+        console.log("Session coding-attempt budget exhausted.");
+        break;
       }
 
       if (shutdown.signal.aborted || Date.now() >= endsAt) {
@@ -201,10 +323,19 @@ export async function runSupervisor(
       }
 
       const remainingMs = endsAt - Date.now();
+
       await waitForNextCycle(
         Math.min(config.scanIntervalMs, remainingMs),
         shutdown.signal,
       );
+    }
+
+    if (
+      !shutdown.signal.aborted &&
+      stopReason === undefined &&
+      Date.now() >= endsAt
+    ) {
+      stopReason = "duration_elapsed";
     }
   } catch (error) {
     sessionFailure = error;
@@ -224,54 +355,82 @@ export async function runSupervisor(
     }
   } finally {
     try {
-      const reportStartedAt = startedAt;
-      const reportStartedAtMs = startedAtMs;
-
       if (
-        reportStartedAt !== undefined &&
-        reportStartedAtMs !== undefined
+        sessionState &&
+        startedAt !== undefined &&
+        startedAtMs !== undefined &&
+        endsAt !== undefined &&
+        sessionDirectory
       ) {
         const completedAt = new Date().toISOString();
+
         const reason =
-          sessionFailure !== undefined
+          stopReason ??
+          (sessionFailure !== undefined
             ? "fatal_error"
             : shutdown.signal.aborted
               ? "graceful_shutdown"
-              : "duration_elapsed";
+              : "duration_elapsed");
 
-        try {
-          await recordEvent("session_stopped", {
-            reason,
-            endedAt: completedAt,
-            elapsedMs: Date.now() - reportStartedAtMs,
-            cyclesStarted: cycleNumber,
-          });
-        } catch (error) {
-          console.error("Could not record session stop:", error);
+        const stoppedEvent: SessionEvent = {
+          event: "session_stopped",
+          sessionId,
+          timestamp: completedAt,
+          reason,
+          endedAt: completedAt,
+          elapsedMs: Date.now() - startedAtMs,
+          cyclesStarted: cycleNumber,
+        };
+
+        const existingStoppedEvent = sessionEvents.find(
+          (event) => event.event === "session_stopped",
+        );
+
+        if (!existingStoppedEvent) {
+          sessionEvents.push(stoppedEvent);
+
+          try {
+            await Promise.all([
+              logger.log("session_stopped", sessionId, {
+                reason,
+                endedAt: completedAt,
+                elapsedMs: stoppedEvent.elapsedMs,
+                cyclesStarted: cycleNumber,
+              }),
+              sessionLogger?.log("session_stopped", sessionId, {
+                reason,
+                endedAt: completedAt,
+                elapsedMs: stoppedEvent.elapsedMs,
+                cyclesStarted: cycleNumber,
+              }),
+            ]);
+          } catch (error) {
+            console.error("Could not log session stop:", error);
+          }
         }
+
+        const finalReason =
+          typeof existingStoppedEvent?.reason === "string"
+            ? existingStoppedEvent.reason
+            : reason;
 
         const sessionTasks = (ledger?.getEntries() ?? []).filter(
           (task) =>
-            task.updatedAt >= reportStartedAt &&
+            task.updatedAt >= startedAt! &&
             task.updatedAt <= completedAt,
         );
 
         const report = generateSessionReport({
           sessionId,
           repository: `${config.githubOwner}/${config.githubRepo}`,
-          startedAt: reportStartedAt,
+          startedAt,
           completedAt,
-          reason,
+          reason: finalReason,
           events: sessionEvents,
           tasks: sessionTasks,
         });
 
         const results = await Promise.allSettled([
-          writeFile(
-            join(sessionDirectory, "events.jsonl"),
-            sessionEvents.map((event) => JSON.stringify(event)).join("\n") + "\n",
-            "utf8",
-          ),
           writeFile(
             join(sessionDirectory, "morning-report.md"),
             report.markdown,
@@ -284,11 +443,27 @@ export async function runSupervisor(
           ),
         ]);
 
-        for (const result of results) {
-          if (result.status === "rejected") {
-            console.error("Session report file could not be written:", result.reason);
+        const failedWrites = results.filter(
+          (result) => result.status === "rejected",
+        );
+
+        if (failedWrites.length > 0) {
+          for (const result of failedWrites) {
+            if (result.status === "rejected") {
+              console.error(
+                "Session report could not be written:",
+                result.reason,
+              );
+            }
           }
+
+          throw new Error(
+            "Session report generation was incomplete; session remains resumable.",
+          );
         }
+
+        // Mark completed only after report files have been written.
+        await sessionState.complete(reason);
 
         console.log("\n=== DevNight Session Ended ===");
         console.log(`Cycles started: ${cycleNumber}`);

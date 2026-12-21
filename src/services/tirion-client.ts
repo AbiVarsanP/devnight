@@ -101,8 +101,12 @@ export async function runTirion(
     let child;
 
     try {
+      const childEnv = { ...process.env };
+      delete childEnv.SONAR_TOKEN;
+
       child = spawn(executablePath, args, {
         cwd: options.cwd ?? process.cwd(),
+        env: childEnv,
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],

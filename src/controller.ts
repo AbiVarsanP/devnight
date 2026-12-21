@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { resumeEligibleWorkflows } from "./storage/recovery-executor.js";
-
+import type { CodingBudget } from "./storage/coding-budget.js";
 import type { DevNightConfig } from "./config/env.js";
 import { createDevNightTools } from "./workflows/devnight-tools.js";
 import { createDevNightWorkflow } from "./workflows/devnight-workflow.js";
@@ -15,7 +15,11 @@ export async function runMaintenanceCycleLocked(
   ledger: TaskLedger,
   storageDirectory = "./runs",
   drain?: AbortSignal,
+  codingBudget?: CodingBudget,
 ): Promise<"succeeded" | "waiting" | "stopped"> {
+  if (!codingBudget) {
+    throw new Error("Coding budget is required for every maintenance cycle.");
+  }
   await mkdir(join(storageDirectory, "journals"), {
     recursive: true,
   });
@@ -24,7 +28,7 @@ export async function runMaintenanceCycleLocked(
   await resumeEligibleWorkflows(
     config,
     storageDirectory,
-    createDevNightTools(config, ledger),
+    createDevNightTools(config, ledger, codingBudget),
     drain,
   );
 
@@ -46,7 +50,7 @@ export async function runMaintenanceCycleLocked(
     `${cycleId}.json`,
   );
 
-  const tools = createDevNightTools(config, ledger);
+  const tools = createDevNightTools(config, ledger, codingBudget);
   const workflow = createDevNightWorkflow(config, tools);
 
   const runtime = createDevNightRuntime(

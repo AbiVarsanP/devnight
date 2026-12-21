@@ -129,6 +129,7 @@ export async function resumeEligibleWorkflows(
             claim.record,
             checkpoint,
           ),
+          ...(signal ? { drain: signal } : {}),
         },
       );
 

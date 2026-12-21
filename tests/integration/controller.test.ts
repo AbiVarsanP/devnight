@@ -91,4 +91,6 @@ describe("Maintenance controller", () => {
     expect(mocks.resume).toHaveBeenCalledTimes(1);
     expect(mocks.runWorkflow).toHaveBeenCalledTimes(1);
   });
+
+
 });

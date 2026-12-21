@@ -161,7 +161,7 @@ export function createDevNightTools(
   const scoutTool: ToolDefinition<JsonObject, JsonObject> = {
     name: "devnight_repository_scout",
     description:
-      "Discover open GitHub issues and failed workflow runs.",
+      "Discover open GitHub issues, failed GitHub Actions workflow runs, and unresolved SonarQube Cloud code findings. Return normalized maintenance tasks with severity and source details.",
     inputSchema: emptySchema,
     annotations: { readOnly: true },
 
@@ -303,6 +303,9 @@ export function createDevNightTools(
       try {
         result = await inspectQuality({
           workspacePath: config.workspacePath,
+          sonarProjectKey:
+            process.env.DEVNIGHT_SONAR_PROJECT_KEY?.trim() ||
+            `${config.githubOwner}_${config.githubRepo}`,
         });
       } catch (error) {
         const summary =

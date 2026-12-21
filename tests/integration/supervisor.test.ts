@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -60,6 +60,36 @@ describe("DevNight supervisor", () => {
     ]);
     expect(events[2].status).toBe("succeeded");
     expect(events[3].reason).toBe("duration_elapsed");
+    const sessionDirectories = await readdir(
+      join(directory, "runs", "sessions"),
+    );
+    expect(sessionDirectories).toHaveLength(1);
+    const sessionDirectory = join(
+      directory,
+      "runs",
+      "sessions",
+      sessionDirectories[0],
+    );
+    const reportJson = JSON.parse(
+      await readFile(
+        join(sessionDirectory, "morning-report.json"),
+        "utf8",
+      ),
+    );
+    const reportMarkdown = await readFile(
+      join(sessionDirectory, "morning-report.md"),
+      "utf8",
+    );
+    const sessionLog = await readFile(
+      join(sessionDirectory, "events.jsonl"),
+      "utf8",
+    );
+    expect(reportJson.summary.total).toBe(0);
+    expect(reportJson.summary.cyclesStarted).toBe(1);
+    expect(reportJson.summary.cyclesCompleted).toBe(1);
+    expect(reportMarkdown).toContain("# DevNight Morning Report");
+    expect(sessionLog).toContain('"event":"session_started"');
+    expect(sessionLog).toContain('"event":"session_stopped"');
   });
 
   it("gracefully stops after Ctrl+C without starting another cycle", async () => {
@@ -97,5 +127,42 @@ describe("DevNight supervisor", () => {
     ).rejects.toThrow("Session duration must be a positive number.");
 
     expect(mocks.runCycle).not.toHaveBeenCalled();
+  });
+
+  it("writes a morning report when session logging fails", async () => {
+    const logFilePath = join(directory, "logs", "session.jsonl");
+
+    // A directory at the log-file path forces the logger to fail.
+    await import("node:fs/promises").then(({ mkdir }) =>
+      mkdir(logFilePath, { recursive: true }),
+    );
+
+    await expect(
+      runSupervisor(config, {
+        durationMs: 1000,
+        storageDirectory: join(directory, "runs"),
+        logFilePath,
+      }),
+    ).rejects.toThrow();
+
+    const sessionDirectories = await readdir(
+      join(directory, "runs", "sessions"),
+    );
+
+    expect(sessionDirectories).toHaveLength(1);
+
+    const sessionDirectory = join(
+      directory,
+      "runs",
+      "sessions",
+      sessionDirectories[0],
+    );
+
+    const report = await readFile(
+      join(sessionDirectory, "morning-report.md"),
+      "utf8",
+    );
+
+    expect(report).toContain("# DevNight Morning Report");
   });
 });

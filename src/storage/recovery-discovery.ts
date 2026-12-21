@@ -12,19 +12,33 @@ import {
   type RecoveryAssessment,
 } from "./workflow-recovery.js";
 
+
 export async function discoverRecoveries(
   config: DevNightConfig,
   storageDirectory = "./runs",
+  signal?: AbortSignal,
 ): Promise<RecoveryAssessment[]> {
+  if (signal?.aborted) {
+    return [];
+  }
+
   const runStore = new FileWorkflowRunStore(
     join(storageDirectory, "workflow-runs.json"),
   );
 
   const records = await runStore.list();
 
+  if (signal?.aborted) {
+    return [];
+  }
+
   const assessments: RecoveryAssessment[] = [];
 
   for (const record of records) {
+    if (signal?.aborted) {
+      break;
+    }
+
     if (
       record.workflowId !== "devnight-maintenance" ||
       record.input.metadata?.devnightCycleId === undefined
@@ -54,6 +68,10 @@ export async function discoverRecoveries(
         repo: config.githubRepo,
       },
     );
+
+    if (signal?.aborted) {
+      break;
+    }
 
     if (assessment.decision !== "IGNORE") {
       assessments.push(assessment);

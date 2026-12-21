@@ -25,6 +25,7 @@ export async function runMaintenanceCycleLocked(
     config,
     storageDirectory,
     createDevNightTools(config, ledger),
+    drain,
   );
 
   console.log("Recovery check completed.");

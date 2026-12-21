@@ -124,7 +124,7 @@ export class TaskLedger {
 
     const existing = this.document.entries[taskId];
 
-    if (!existing || existing.status !== "pending") {
+    if (existing?.status !== "pending") {
       throw new Error(
         `Task ${taskId} cannot be classified from its current status.`,
       );
@@ -177,7 +177,7 @@ export class TaskLedger {
 
     const existing = this.document.entries[taskId];
 
-    if (!existing || existing.status !== "in_progress") {
+    if (existing?.status !== "in_progress") {
       throw new Error(`Task ${taskId} is not currently in progress.`);
     }
 
@@ -225,7 +225,7 @@ export class TaskLedger {
 
     const existing = this.document.entries[taskId];
 
-    if (!existing || existing.status !== "interrupted") {
+    if (existing?.status !== "interrupted") {
       throw new Error(
         `Task ${taskId} is not currently interrupted.`,
       );

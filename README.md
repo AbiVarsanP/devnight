@@ -33,7 +33,7 @@ Omega coordinates the workflow and its persistent execution state.
 - TypeScript
 - Future AGI Omega Core, SDK and Memory
 - Tirion CLI
-- GitHub CLI (`gh`)
+- GitHub REST API
 - Vitest
 - Persistent local workflow and task state
 
@@ -42,7 +42,6 @@ Omega coordinates the workflow and its persistent execution state.
 - Node.js 22+
 - npm
 - Git
-- GitHub CLI authenticated with access to the target repository
 - Tirion CLI configured with a supported provider
 - Access to a local target repository workspace
 
@@ -132,11 +131,11 @@ Runtime state is stored locally under `runs/` and excluded from Git.
 The implementation includes the supervisor, repository discovery, task prioritization, Tirion integration, quality checks, task persistence, workflow recovery, and automated tests.
 
 **Current verification:**
-- 98 automated tests passed.
+- 163 automated tests passed.
 - TypeScript typechecking passed.
 - Production build passed.
 
-A real six-hour autonomous run, its interruption/restart demonstration, and final SonarQube Cloud quality-gate integration remain to be demonstrated or completed.
+A real six-hour autonomous run and its interruption/restart demonstration remain to be demonstrated. SonarQube quality-gate integration is implemented; a successful live analysis and quality-gate demonstration for the submission branch remain to be verified.
 
 ## Hackathon Objective
 

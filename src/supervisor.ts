@@ -463,23 +463,24 @@ export async function runSupervisor(
             }
           }
 
-          throw new Error(
+          sessionFailure ??= new Error(
             "Session report generation was incomplete; session remains resumable.",
           );
+        } else {
+          // Mark completed only after both report files have been written.
+          await sessionState.complete(reason);
+
+          console.log("\n=== DevNight Session Ended ===");
+          console.log(`Cycles started: ${cycleNumber}`);
+          console.log(`Tasks updated during this session: ${report.summary.total}`);
+          console.log(`Tasks completed: ${report.summary.completed}`);
+          console.log(`Tasks awaiting approval: ${report.summary.awaitingApproval}`);
+          console.log(`Session report: ${sessionDirectory}`);
         }
-
-        // Mark completed only after report files have been written.
-        await sessionState.complete(reason);
-
-        console.log("\n=== DevNight Session Ended ===");
-        console.log(`Cycles started: ${cycleNumber}`);
-        console.log(`Tasks updated during this session: ${report.summary.total}`);
-        console.log(`Tasks completed: ${report.summary.completed}`);
-        console.log(`Tasks awaiting approval: ${report.summary.awaitingApproval}`);
-        console.log(`Session report: ${sessionDirectory}`);
       }
     } catch (error) {
       console.error("Session finalization failed:", error);
+      sessionFailure ??= error;
     } finally {
       options.signal?.removeEventListener("abort", onExternalAbort);
       process.removeListener("SIGINT", onSigint);

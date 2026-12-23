@@ -45,4 +45,23 @@ describe("Task Prioritizer", () => {
     expect(tasks.map((item) => item.task.severity))
       .toEqual(["critical", "high", "low"]);
   });
+
+  it("sends CI failures for human review", () => {
+    const task = {
+      ...createTask("Failed workflow"),
+      source: "ci" as const,
+    };
+
+    expect(prioritizeTask(task).decision).toBe("HUMAN_REVIEW");
+  });
+
+  it("sends SonarQube PATH security findings for human review", () => {
+    const task = {
+      ...createTask("Restrict PATH environment variable"),
+      source: "sonarqube" as const,
+      description: "Rule: typescript:S4036",
+    };
+
+    expect(prioritizeTask(task).decision).toBe("HUMAN_REVIEW");
+  });
 });

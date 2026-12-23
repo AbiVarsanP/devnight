@@ -23,6 +23,7 @@ const unsafePatterns = [
   /remove\s+security\s+controls/i,
 ];
 
+
 const reviewPatterns = [
   /\b(?:deploy|modify|change|delete|access|configure|update)\b.{0,40}\b(?:production|infrastructure)\b/i,
   /\b(?:production|infrastructure)\s+(?:deployment|environment|database|configuration|resources?)\b/i,
@@ -45,6 +46,33 @@ export function prioritizeTask(task: MaintenanceTask): PrioritizedTask {
       score: 0,
       decision: "REJECT",
       reason: "Task matches a prohibited high-risk operation.",
+    };
+  }
+
+  if (task.source === "ci") {
+    return {
+      task,
+      score: severityScore[task.severity],
+      decision: "HUMAN_REVIEW",
+      reason: "CI failures require log diagnosis before code changes.",
+    };
+  }
+
+  if (/\btypescript:S4036\b/i.test(task.description ?? "")) {
+    return {
+      task,
+      score: severityScore[task.severity],
+      decision: "HUMAN_REVIEW",
+      reason: "PATH environment handling requires human review.",
+    };
+  }
+
+  if (task.severity === "critical") {
+    return {
+      task,
+      score: severityScore[task.severity],
+      decision: "HUMAN_REVIEW",
+      reason: "Critical-severity findings require human approval.",
     };
   }
 

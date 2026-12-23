@@ -102,13 +102,24 @@ export function generateMorningReport(
   });
 
   const qualityLines = input.qualityChecks.flatMap((run, index) => [
-    `### Quality run ${index + 1}: ${run.status.toUpperCase()}`,
+    `### Quality run ${index + 1}: LOCAL ${run.status.toUpperCase()}`,
     `- Started: ${run.startedAt}`,
     `- Completed: ${run.completedAt}`,
     ...run.checks.map(
       (check) =>
         `- ${check.name}: **${check.status.toUpperCase()}** (${check.durationMs} ms)`,
     ),
+    `- SonarQube gate: **${run.sonarQubeGate.status.toUpperCase()}**`,
+    `- SonarQube details: ${run.sonarQubeGate.message}`,
+    ...(run.sonarQubeGate.branch
+      ? [`- SonarQube branch: ${run.sonarQubeGate.branch}`]
+      : []),
+    ...(run.sonarQubeGate.revision
+      ? [`- SonarQube revision: ${run.sonarQubeGate.revision}`]
+      : []),
+    ...(run.sonarQubeGate.analysisId
+      ? [`- SonarQube analysis: ${run.sonarQubeGate.analysisId}`]
+      : []),
   ]);
 
   const recoveryLines = input.recoveryEvents.map(
@@ -128,9 +139,9 @@ export function generateMorningReport(
     `- Awaiting approval: ${awaitingApproval}`,
     `- Rejected: ${rejected}`,
     `- Skipped: ${skipped}`,
-    `- Quality runs: ${summary.qualityRuns}`,
-    `- Quality passed: ${qualityPassed}`,
-    `- Quality failed: ${qualityFailed}`,
+    `- Local quality runs: ${summary.qualityRuns}`,
+    `- Local quality passed: ${qualityPassed}`,
+    `- Local quality failed: ${qualityFailed}`,
     "",
     "## Maintenance Tasks",
     taskLines.length ? taskLines.join("\n\n") : "No maintenance tasks.",

@@ -183,6 +183,95 @@ describe("Recovery discovery integration", () => {
     expect(scoutExecutions).toHaveLength(1);
   });
 
+
+  it("drains a resumed workflow and persists its recovery checkpoint", async () => {
+    const storageDirectory = await createStorage();
+    const cycleId = "recovery-drain-cycle";
+    const controller = new AbortController();
+
+    let scoutExecutions = 0;
+    let prioritizerExecutions = 0;
+    let selectExecutions = 0;
+    let codingExecutions = 0;
+
+    const config: DevNightConfig = {
+      githubOwner: "AbiVarsanP",
+      githubRepo: "devnight-playground",
+      workspacePath: storageDirectory,
+      scanIntervalMs: 300000,
+    };
+
+    const tools = createMockTools();
+
+    tools.scoutTool.execute = () => {
+      scoutExecutions++;
+      return {};
+    };
+
+    tools.prioritizerTool.execute = () => {
+      prioritizerExecutions++;
+      controller.abort();
+      return {};
+    };
+
+    tools.selectorTool.execute = () => {
+      selectExecutions++;
+      return {};
+    };
+
+    tools.codingTool.execute = () => {
+      codingExecutions++;
+      return {};
+    };
+
+    const workflow = createDevNightWorkflow(
+      config,
+      tools as ReturnType<typeof createDevNightTools>,
+    );
+
+    const runtime = createDevNightRuntime(
+      cycleId,
+      storageDirectory,
+      join(storageDirectory, "journals", `${cycleId}.json`),
+    );
+
+    const initial = await runtime.app.runWorkflow(
+      workflow,
+      {
+        projectName: "AbiVarsanP/devnight-playground",
+        startedAt: new Date().toISOString(),
+        recoveryEvents: [],
+      },
+      {
+        checkpointer: runtime.checkpointer,
+        metadata: { devnightCycleId: cycleId },
+        breakpoints: { after: ["scout"] },
+      },
+    );
+
+    expect(initial.status).toBe("waiting");
+    expect(scoutExecutions).toBe(1);
+
+    await resumeEligibleWorkflows(
+      config,
+      storageDirectory,
+      tools,
+      controller.signal,
+    );
+
+    const records = await runtime.runStore.list();
+    const recoveredRecord = records.find(
+      (record) => record.id === initial.id,
+    );
+
+    expect(recoveredRecord?.status).toBe("waiting");
+    expect(scoutExecutions).toBe(1);
+    expect(prioritizerExecutions).toBe(1);
+    expect(selectExecutions).toBe(0);
+    expect(codingExecutions).toBe(0);
+  });
+
+
   it("drains cleanly at a superstep boundary and persists a resumable run", async () => {
     const storageDirectory = await createStorage();
     const cycleId = "drain-integration-cycle";

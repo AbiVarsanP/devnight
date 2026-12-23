@@ -12,7 +12,7 @@ import { prioritizeTasks } from "../agents/task-prioritizer.js";
 import { executeCodingTask } from "../agents/coding-agent.js";
 import { inspectQuality } from "../agents/quality-inspector.js";
 import { generateMorningReport } from "../agents/morning-reporter.js";
-
+import type { CodingBudget } from "../storage/coding-budget.js";
 import type { MaintenanceTask } from "../tools/repository-scout.js";
 import type { PrioritizedTask } from "../agents/task-prioritizer.js";
 import type {
@@ -156,12 +156,13 @@ interface CodingOutput {
 export function createDevNightTools(
   config: DevNightConfig,
   ledger?: TaskLedger,
+  codingBudget?: CodingBudget,
 ) {
   // Step 1: Discover repository tasks once.
   const scoutTool: ToolDefinition<JsonObject, JsonObject> = {
     name: "devnight_repository_scout",
     description:
-      "Discover open GitHub issues and failed workflow runs.",
+      "Discover open GitHub issues, failed GitHub Actions workflow runs, and unresolved SonarQube Cloud code findings. Return normalized maintenance tasks with severity and source details.",
     inputSchema: emptySchema,
     annotations: { readOnly: true },
 
@@ -232,6 +233,11 @@ export function createDevNightTools(
         throw new Error("Coding Agent only accepts AUTO_FIX tasks.");
       }
 
+      // Reserve the session-wide coding attempt before invoking Tirion.
+      if (codingBudget) {
+        await codingBudget.reserveAttempt();
+      }
+
       if (ledger) {
         await ledger.markStarted(task.task.taskId);
       }
@@ -241,8 +247,8 @@ export function createDevNightTools(
       try {
         const result = await executeCodingTask(task, {
           workspacePath: config.workspacePath,
-          maxModelRequests: 1,
-          timeoutMs: 120_000,
+          maxModelRequests: 6,
+          timeoutMs: 300_000,
         });
 
         output = {
@@ -303,6 +309,9 @@ export function createDevNightTools(
       try {
         result = await inspectQuality({
           workspacePath: config.workspacePath,
+          sonarProjectKey:
+            process.env.DEVNIGHT_SONAR_PROJECT_KEY?.trim() ||
+            `${config.githubOwner}_${config.githubRepo}`,
         });
       } catch (error) {
         const summary =
@@ -327,12 +336,30 @@ export function createDevNightTools(
       }
 
       if (ledger && coding.task) {
+        const localChecksPassed = result.status === "passed";
+        const sonarStatus = result.sonarQubeGate.status;
+
+        const sonarRequiresReview =
+          !["passed", "not_configured", "not_applicable"].includes(
+            sonarStatus,
+          );
+
+        const ledgerStatus = !localChecksPassed
+          ? "failed"
+          : sonarRequiresReview
+            ? "awaiting_approval"
+            : "completed";
+
+        const ledgerSummary = !localChecksPassed
+          ? "Local quality verification failed."
+          : sonarRequiresReview
+            ? `Local verification passed, but SonarQube requires review: ${sonarStatus}. ${result.sonarQubeGate.message}`
+            : `Local verification passed. SonarQube status: ${sonarStatus}.`;
+
         await ledger.markFinished(
           coding.task.task.taskId,
-          result.status === "passed" ? "completed" : "failed",
-          result.status === "passed"
-            ? "Tirion changes passed quality inspection."
-            : "Quality inspection failed.",
+          ledgerStatus,
+          ledgerSummary,
         );
       }
 

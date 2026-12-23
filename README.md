@@ -33,7 +33,7 @@ Omega coordinates the workflow and its persistent execution state.
 - TypeScript
 - Future AGI Omega Core, SDK and Memory
 - Tirion CLI
-- GitHub CLI (`gh`)
+- GitHub REST API
 - Vitest
 - Persistent local workflow and task state
 
@@ -42,7 +42,6 @@ Omega coordinates the workflow and its persistent execution state.
 - Node.js 22+
 - npm
 - Git
-- GitHub CLI authenticated with access to the target repository
 - Tirion CLI configured with a supported provider
 - Access to a local target repository workspace
 
@@ -62,6 +61,7 @@ Set these environment variables before starting DevNight:
 |---|---|---|
 | `DEVNIGHT_GITHUB_OWNER` | Yes | GitHub repository owner |
 | `DEVNIGHT_GITHUB_REPO` | Yes | Target repository name |
+| `DEVNIGHT_GITHUB_TOKEN` | No | Optional GitHub personal access token for authenticated API requests and higher rate limits |
 | `DEVNIGHT_WORKSPACE` | Yes | Local path to the target repository |
 | `DEVNIGHT_SCAN_INTERVAL_MS` | No | Interval between maintenance cycles; defaults to 300000 ms |
 
@@ -70,6 +70,7 @@ Example PowerShell configuration:
 ```powershell
 $env:DEVNIGHT_GITHUB_OWNER = "your-owner"
 $env:DEVNIGHT_GITHUB_REPO = "your-repository"
+$env:DEVNIGHT_GITHUB_TOKEN = "your-github-token"
 $env:DEVNIGHT_WORKSPACE = "C:\path\to\target-repository"
 $env:DEVNIGHT_SCAN_INTERVAL_MS = "300000"
 ```
@@ -130,11 +131,15 @@ Runtime state is stored locally under `runs/` and excluded from Git.
 The implementation includes the supervisor, repository discovery, task prioritization, Tirion integration, quality checks, task persistence, workflow recovery, and automated tests.
 
 **Current verification:**
-- 98 automated tests passed.
+- 163 automated tests passed.
 - TypeScript typechecking passed.
 - Production build passed.
 
-A real six-hour autonomous run, its interruption/restart demonstration, and final SonarQube Cloud quality-gate integration remain to be demonstrated or completed.
+The six-hour unattended run completed with 69 successful supervisor cycles and zero cycle-level failures. Task-level outcomes were 0 completed, 7 failed, and 2 awaiting human approval due to execution limits and approval requirements.
+
+Durable workflow recovery was demonstrated across separate Node.js processes: the workflow resumed from a persisted checkpoint without repeating the completed scout step.
+
+SonarQube Cloud integration is implemented in CI. The main branch Quality Gate previously passed; a fresh analysis of the final integrated commit should be verified after merging.
 
 ## Hackathon Objective
 

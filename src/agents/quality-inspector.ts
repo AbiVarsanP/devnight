@@ -1,7 +1,9 @@
-
+import { readdirSync } from "node:fs";
+import { checkSonarQubeQualityGate } from "../services/sonarqube-quality-gate.js";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import type { SonarQubeGateResult } from "../services/sonarqube-quality-gate.js";
 
 export type QualityCheckStatus = "passed" | "failed";
 
@@ -20,11 +22,13 @@ export interface QualityInspectorResult {
   checks: QualityCheck[];
   startedAt: string;
   completedAt: string;
+  sonarQubeGate: SonarQubeGateResult;
 }
 
 export interface QualityInspectorOptions {
   workspacePath: string;
   timeoutMs?: number;
+  sonarProjectKey?: string;
 }
 
 async function runCheck(
@@ -121,6 +125,84 @@ function createLocalCheck(
   };
 }
 
+function hasSourceCode(directory: string): boolean {
+  const sourceExtensions = new Set([
+    ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
+    ".py", ".java", ".go", ".cs", ".cpp", ".c",
+    ".h", ".php", ".rb", ".rs", ".swift", ".kt",
+    ".scala", ".vue", ".svelte",
+  ]);
+
+  const ignored = new Set([
+    ".git", "node_modules", "dist", "build", "coverage",
+  ]);
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (!ignored.has(entry.name) && !entry.name.startsWith(".")) {
+        if (hasSourceCode(join(directory, entry.name))) return true;
+      }
+    } else if (sourceExtensions.has(
+      entry.name.slice(entry.name.lastIndexOf(".")).toLowerCase(),
+    )) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function getGitAnalysisContext(
+  workspacePath: string,
+  timeoutMs: number,
+): Promise<{
+  branch?: string;
+  revision?: string;
+  workingTreeClean: boolean;
+}> {
+  const branchResult = await runCheck(
+    "git branch",
+    "git",
+    ["branch", "--show-current"],
+    workspacePath,
+    timeoutMs,
+  );
+
+  const revisionResult = await runCheck(
+    "git revision",
+    "git",
+    ["rev-parse", "HEAD"],
+    workspacePath,
+    timeoutMs,
+  );
+
+  const statusResult = await runCheck(
+    "git status",
+    "git",
+    ["status", "--porcelain", "--untracked-files=all"],
+    workspacePath,
+    timeoutMs,
+  );
+
+  const branch = branchResult.output.trim();
+  const revision = revisionResult.output.trim();
+
+  return {
+    branch:
+      branchResult.status === "passed" && branch.length > 0
+        ? branch
+        : undefined,
+    revision:
+      revisionResult.status === "passed" && revision.length > 0
+        ? revision
+        : undefined,
+    workingTreeClean:
+      statusResult.status === "passed" &&
+      statusResult.output.trim().length === 0,
+  };
+}
+
+
 export async function inspectQuality(
   options: QualityInspectorOptions,
 ): Promise<QualityInspectorResult> {
@@ -210,13 +292,56 @@ export async function inspectQuality(
     }
   }
 
+  const sourceCodePresent = hasSourceCode(options.workspacePath);
+
+  let sonarQubeGate: SonarQubeGateResult;
+
+  if (!sourceCodePresent) {
+    sonarQubeGate = {
+      status: "not_applicable",
+      projectKey: options.sonarProjectKey,
+      message:
+        "No supported source code detected. SonarQube Quality Gate is not applicable.",
+    };
+  } else {
+    const localChecksPassed =
+      checks.length > 0 &&
+      checks.every((check) => check.status === "passed");
+
+    if (!localChecksPassed) {
+      sonarQubeGate = {
+        status: "not_computed",
+        projectKey: options.sonarProjectKey,
+        message: "SonarQube analysis skipped because local quality checks failed.",
+      };
+    } else {
+      const gitContext = await getGitAnalysisContext(
+        options.workspacePath,
+        timeoutMs,
+      );
+
+      sonarQubeGate = await checkSonarQubeQualityGate({
+        projectKey: options.sonarProjectKey,
+        branch: gitContext.branch,
+        revision: gitContext.revision,
+        workingTreeClean: gitContext.workingTreeClean,
+      });
+    }
+  }
+
+  const localChecksPassed =
+    checks.length > 0 &&
+    checks.every((check) => check.status === "passed");
+
+  // Local verification is independent of SonarQube analysis availability.
+  // SonarQube status remains separately visible in the returned result.
+  const overallPassed = localChecksPassed;
+
   return {
-    status:
-      checks.length > 0 && checks.every((check) => check.status === "passed")
-        ? "passed"
-        : "failed",
+    status: overallPassed ? "passed" : "failed",
     checks,
     startedAt,
     completedAt: new Date().toISOString(),
+    sonarQubeGate,
   };
 }

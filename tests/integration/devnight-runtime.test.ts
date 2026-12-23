@@ -5,7 +5,9 @@ import {
   type ToolDefinition,
   type JsonObject,
 } from "@future-agi/omega-core";
-
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DevNightConfig } from "../../src/config/env.js";
 import { createDevNightWorkflow } from "../../src/workflows/devnight-workflow.js";
 
@@ -131,57 +133,65 @@ describe("DevNight Omega runtime integration", () => {
 
     const workflow = createDevNightWorkflow(config, tools);
 
-    const runtime = createDevNightRuntime(
-      "devnight-integration-test",
-      "./runs/test-runtime",
+    const storageDirectory = mkdtempSync(
+      join(tmpdir(), "devnight-runtime-test-"),
     );
 
-    const { app, checkpointer } = runtime;
+    try {
+      const runtime = createDevNightRuntime(
+        "devnight-integration-test",
+        storageDirectory,
+      );
 
-    const result = await app.runWorkflow(
-      workflow,
-      {
-        projectName: "DevNight Test",
-        startedAt: "2026-12-20T00:00:00.000Z",
-        recoveryEvents: [],
-      },
-      {
-        threadId: "devnight-integration-test",
-        checkpointer,
-      },
-    );
+      const { app, checkpointer } = runtime;
 
-    expect(result.status).toBe("succeeded");
+      const result = await app.runWorkflow(
+        workflow,
+        {
+          projectName: "DevNight Test",
+          startedAt: "2026-12-20T00:00:00.000Z",
+          recoveryEvents: [],
+        },
+        {
+          threadId: "devnight-integration-test",
+          checkpointer,
+        },
+      );
 
-    expect(result.steps.map((step) => step.nodeId)).toEqual([
-      "input",
-      "scout",
-      "prioritize",
-      "select",
-      "code",
-      "quality",
-      "assemble",
-      "report",
-      "final",
-    ]);
+      expect(result.status).toBe("succeeded");
 
-    expect(result.steps.every(
-      (step) => step.status === "succeeded",
-    )).toBe(true);
+      expect(result.steps.map((step) => step.nodeId)).toEqual([
+        "input",
+        "scout",
+        "prioritize",
+        "select",
+        "code",
+        "quality",
+        "assemble",
+        "report",
+        "final",
+      ]);
 
-    expect(executionOrder).toEqual([
-      "devnight_repository_scout",
-      "devnight_task_prioritizer",
-      "devnight_task_selector",
-      "devnight_coding_agent",
-      "devnight_quality_inspector",
-      "devnight_report_assembler",
-      "devnight_morning_reporter",
-    ]);
+      expect(result.steps.every(
+        (step) => step.status === "succeeded",
+      )).toBe(true);
 
-    expect(result.output).toMatchObject({
-      markdown: "# DevNight Test Report",
-      status: "completed",
-    });
+      expect(executionOrder).toEqual([
+        "devnight_repository_scout",
+        "devnight_task_prioritizer",
+        "devnight_task_selector",
+        "devnight_coding_agent",
+        "devnight_quality_inspector",
+        "devnight_report_assembler",
+        "devnight_morning_reporter",
+      ]);
+
+      expect(result.output).toMatchObject({
+        markdown: "# DevNight Test Report",
+        status: "completed",
+      });
+    } finally {
+      rmSync(storageDirectory, { recursive: true, force: true });
+    }
   });
 });

@@ -89,6 +89,16 @@ describe("runTirion", () => {
         shell: false,
       }),
     );
+
+    const args = spawnMock.mock.calls[0]?.[1] as string[];
+
+    expect(args).toContain("--access");
+    expect(args).toContain("workspace");
+    expect(args).toContain("--shell-sandbox");
+    expect(args).toContain("required");
+    expect(args).toContain("--no-subagents");
+    expect(args).toContain("--prompt-permission-mode");
+    expect(args).toContain("fail-on-ask");
   });
 
   it("rejects a non-zero process exit", async () => {
@@ -106,49 +116,73 @@ describe("runTirion", () => {
       spawnMock.mockImplementation(() => {
         throw new Error("Executable not found");
       });
-  
+
       const result = await runTirion("Test launch error");
-  
+
       expect(result.ok).toBe(false);
       expect(result.processError).toBe("Executable not found");
       expect(result.result.status).toBe("failed");
     });
-    
+
     it("handles an asynchronous process error", async () => {
       const child = new EventEmitter() as any;
       child.stdout = new PassThrough();
       child.stderr = new PassThrough();
       child.kill = vi.fn();
-    
+
       spawnMock.mockImplementation(() => child);
-    
+
       queueMicrotask(() => {
         child.emit("error", new Error("Process failed"));
       });
-  
+
       const result = await runTirion("Test process error");
-  
+
       expect(result.ok).toBe(false);
       expect(result.processError).toBe("Process failed");
       expect(result.result.status).toBe("failed");
     });
-    
+
     it("terminates a process that exceeds its timeout", async () => {
       const child = new EventEmitter() as any;
       child.stdout = new PassThrough();
       child.stderr = new PassThrough();
       child.kill = vi.fn();
-    
+
       spawnMock.mockImplementation(() => child);
-    
+
       const result = await runTirion("Test timeout", {
         timeoutMs: 10,
         terminationGraceMs: 10,
       });
-  
+
       expect(result.ok).toBe(false);
       expect(result.timedOut).toBe(true);
       expect(result.result.status).toBe("failed");
       expect(child.kill).toHaveBeenCalled();
+    });
+
+    it("does not pass SONAR_TOKEN to the child process", async () => {
+      const originalToken = process.env.SONAR_TOKEN;
+      process.env.SONAR_TOKEN = "test-secret-do-not-expose";
+
+      spawnMock.mockImplementation(() =>
+        mockChild(successfulOutput(), 0),
+      );
+
+      try {
+        await runTirion("Environment isolation test");
+
+        const spawnOptions = spawnMock.mock.calls[0]?.[2];
+
+        expect(spawnOptions.env).not.toHaveProperty("SONAR_TOKEN");
+        expect(spawnOptions.env).toHaveProperty("PATH");
+      } finally {
+        if (originalToken === undefined) {
+          delete process.env.SONAR_TOKEN;
+        } else {
+          process.env.SONAR_TOKEN = originalToken;
+        }
+      }
     });
 });

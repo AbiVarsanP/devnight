@@ -21,11 +21,17 @@ export async function resumeEligibleWorkflows(
   config: DevNightConfig,
   storageDirectory = "./runs",
   toolsOverride?: ReturnType<typeof createDevNightTools>,
+  signal?: AbortSignal,
 ): Promise<void> {
+  if (signal?.aborted) return;
+
   const assessments = await discoverRecoveries(
     config,
     storageDirectory,
+    signal,
   );
+
+  if (signal?.aborted) return;
 
   const candidates = assessments.filter(
     (assessment) => assessment.decision === "RESUME_CANDIDATE",
@@ -44,6 +50,7 @@ export async function resumeEligibleWorkflows(
   const workflow = createDevNightWorkflow(config, tools);
 
   for (const assessment of candidates) {
+    if (signal?.aborted) return;
     console.log(`Recovering workflow: ${assessment.runId}`);
     console.log(`Cycle ID: ${assessment.cycleId}`);
 
@@ -77,6 +84,7 @@ export async function resumeEligibleWorkflows(
       );
       continue;
     }
+    if (signal?.aborted) return;
 
     const runtime = createDevNightRuntime(
       assessment.cycleId,
@@ -84,11 +92,22 @@ export async function resumeEligibleWorkflows(
       journalPath,
     );
 
+    if (signal?.aborted) return;
+
     const claim = await claimWaitingWorkflowRun(
       runStore,
       assessment.runId,
       { source: "devnight-recovery" },
     );
+
+    if (signal?.aborted) {
+      await releaseWorkflowRunClaim(
+        runStore,
+        assessment.runId,
+        claim.claimId,
+      );
+      return;
+    }
 
     try {
       const checkpoint = workflowRunCheckpoint(
@@ -110,6 +129,7 @@ export async function resumeEligibleWorkflows(
             claim.record,
             checkpoint,
           ),
+          ...(signal ? { drain: signal } : {}),
         },
       );
 

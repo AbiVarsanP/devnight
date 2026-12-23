@@ -53,6 +53,10 @@ export async function runTirion(
       : "tirion.exe");
 
   const args = [
+    "--access", "workspace",
+    "--shell-sandbox", "required",
+    "--no-subagents",
+    "--prompt-permission-mode", "fail-on-ask",
     "--prompt", prompt,
     "--format", "jsonl",
     "--max-model-requests", String(maxModelRequests),
@@ -101,8 +105,12 @@ export async function runTirion(
     let child;
 
     try {
+      const childEnv = { ...process.env };
+      delete childEnv.SONAR_TOKEN;
+
       child = spawn(executablePath, args, {
         cwd: options.cwd ?? process.cwd(),
+        env: childEnv,
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],

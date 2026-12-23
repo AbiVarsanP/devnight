@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CodingBudget } from "../../src/storage/coding-budget.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const mocks = vi.hoisted(() => ({
   resume: vi.fn(),
@@ -23,6 +27,7 @@ vi.mock("../../src/workflows/devnight-workflow.js", () => ({
 vi.mock("../../src/storage/omega-storage.js", () => ({
   createDevNightRuntime: mocks.createRuntime,
 }));
+
 
 import { runMaintenanceCycleLocked } from "../../src/controller.js";
 import { TaskLedger } from "../../src/storage/task-ledger.js";
@@ -75,11 +80,20 @@ describe("Maintenance controller", () => {
 
     const controller = new AbortController();
 
+    const budgetDirectory = await mkdtemp(
+      join(tmpdir(), "devnight-controller-"),
+    );
+    const codingBudget = new CodingBudget(
+      join(budgetDirectory, "coding-budget.json"),
+    );
+    await codingBudget.initialize();
+
     await runMaintenanceCycleLocked(
       config,
       ledger,
       "./runs/controller-test",
       controller.signal,
+      codingBudget,
     );
 
     const runOptions = mocks.runWorkflow.mock.calls[0]?.[2];
@@ -91,4 +105,6 @@ describe("Maintenance controller", () => {
     expect(mocks.resume).toHaveBeenCalledTimes(1);
     expect(mocks.runWorkflow).toHaveBeenCalledTimes(1);
   });
+
+
 });

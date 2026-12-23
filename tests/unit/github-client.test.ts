@@ -1,68 +1,56 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const { execFileMock } = vi.hoisted(() => ({
-  execFileMock: vi.fn(),
-}));
-
-vi.mock("node:child_process", () => ({
-  execFile: execFileMock,
-}));
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GitHubClient } from "../../src/services/github-client.js";
 
-function mockGitHubResponse(data: unknown) {
-  execFileMock.mockImplementationOnce(
-    (
-      _command: string,
-      _args: string[],
-      _options: unknown,
-      callback: (
-        error: Error | null,
-        stdout: string,
-        stderr: string,
-      ) => void,
-    ) => {
-      queueMicrotask(() => {
-        callback(null, JSON.stringify(data), "");
-      });
+const fetchMock = vi.fn();
 
-      return {} as never;
-    },
+function mockGitHubResponse(data: unknown, status = 200) {
+  fetchMock.mockResolvedValueOnce(
+    new Response(JSON.stringify(data), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    }),
   );
+}
+
+function createClient(timeoutMs?: number, token?: string) {
+  return new GitHubClient({
+    owner: "example",
+    repo: "repo",
+    timeoutMs,
+    token,
+  });
 }
 
 describe("GitHub Client", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockReset();
   });
 
   it("retrieves repository information", async () => {
-    const repository = {
-      name: "devnight-playground",
-      full_name: "AbiVarsanP/devnight-playground",
-      description: "Controlled maintenance test repository",
-      html_url: "https://github.com/AbiVarsanP/devnight-playground",
+    mockGitHubResponse({
+      name: "repo",
+      full_name: "example/repo",
+      description: "Test repository",
+      html_url: "https://github.com/example/repo",
       default_branch: "main",
       visibility: "public",
-    };
-
-    mockGitHubResponse(repository);
-
-    const client = new GitHubClient({
-      owner: "AbiVarsanP",
-      repo: "devnight-playground",
     });
 
-    const result = await client.getRepository();
+    const result = await createClient().getRepository();
 
-    expect(result.full_name).toBe(
-      "AbiVarsanP/devnight-playground",
+    expect(result.full_name).toBe("example/repo");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "https://api.github.com/repos/example/repo",
     );
-    expect(execFileMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined();
   });
 
-  it("retrieves open issues", async () => {
-    const issues = [
+  it("retrieves open issues and excludes pull requests", async () => {
+    mockGitHubResponse([
       {
         number: 1,
         title: "Fix failing test",
@@ -71,19 +59,41 @@ describe("GitHub Client", () => {
         html_url: "https://github.com/example/repo/issues/1",
         labels: [{ name: "bug" }],
       },
-    ];
+      {
+        number: 2,
+        title: "Pull request",
+        state: "open",
+        html_url: "https://github.com/example/repo/pull/2",
+        labels: [],
+        pull_request: { url: "https://api.github.com/repos/example/repo/pulls/2" },
+      },
+    ]);
 
-    mockGitHubResponse(issues);
-
-    const client = new GitHubClient({
-      owner: "example",
-      repo: "repo",
-    });
-
-    const result = await client.getOpenIssues();
+    const result = await createClient().getOpenIssues();
 
     expect(result).toHaveLength(1);
     expect(result[0].title).toBe("Fix failing test");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("retrieves subsequent issue pages when a page is full", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => ({
+      number: index + 1,
+      title: `Issue ${index + 1}`,
+      body: null,
+      state: "open",
+      html_url: `https://github.com/example/repo/issues/${index + 1}`,
+      labels: [],
+    }));
+
+    mockGitHubResponse(firstPage);
+    mockGitHubResponse([]);
+
+    const result = await createClient().getOpenIssues();
+
+    expect(result).toHaveLength(100);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][0]).toContain("page=2");
   });
 
   it("retrieves only failed workflow runs", async () => {
@@ -112,12 +122,7 @@ describe("GitHub Client", () => {
       ],
     });
 
-    const client = new GitHubClient({
-      owner: "example",
-      repo: "repo",
-    });
-
-    const result = await client.getFailedWorkflowRuns();
+    const result = await createClient().getFailedWorkflowRuns();
 
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe(101);
@@ -126,62 +131,81 @@ describe("GitHub Client", () => {
 
   it("rejects an invalid owner", () => {
     expect(
-      () =>
-        new GitHubClient({
-          owner: "invalid owner!",
-          repo: "repo",
-        }),
+      () => new GitHubClient({ owner: "invalid owner!", repo: "repo" }),
     ).toThrow("Invalid GitHub repository owner.");
   });
 
   it("rejects an invalid repository name", () => {
     expect(
-      () =>
-        new GitHubClient({
-          owner: "example",
-          repo: "invalid repo!",
-        }),
+      () => new GitHubClient({ owner: "example", repo: "invalid repo!" }),
     ).toThrow("Invalid GitHub repository name.");
   });
 
   it("rejects an invalid timeout", () => {
     expect(
-      () =>
-        new GitHubClient({
-          owner: "example",
-          repo: "repo",
-          timeoutMs: 0,
-        }),
-    ).toThrow("GitHub CLI timeout must be positive.");
+      () => new GitHubClient({ owner: "example", repo: "repo", timeoutMs: 0 }),
+    ).toThrow("GitHub API timeout must be positive.");
+  });
+
+  it("rejects unsuccessful HTTP responses", async () => {
+    mockGitHubResponse({ message: "Not Found" }, 404);
+
+    await expect(createClient().getRepository()).rejects.toThrow(
+      "GitHub API request failed: HTTP 404",
+    );
   });
 
   it("rejects invalid JSON responses", async () => {
-    execFileMock.mockImplementationOnce(
-      (
-        _command: string,
-        _args: string[],
-        _options: unknown,
-        callback: (
-          error: Error | null,
-          stdout: string,
-          stderr: string,
-        ) => void,
-      ) => {
-        queueMicrotask(() => {
-          callback(null, "not-json", "");
-        });
-
-        return {} as never;
-      },
+    fetchMock.mockResolvedValueOnce(
+      new Response("not-json", {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
     );
 
-    const client = new GitHubClient({
-      owner: "example",
-      repo: "repo",
+    await expect(createClient().getRepository()).rejects.toThrow(
+      "GitHub API returned invalid JSON.",
+    );
+  });
+
+  it("rejects malformed repository responses", async () => {
+    mockGitHubResponse({ name: "repo" });
+
+    await expect(createClient().getRepository()).rejects.toThrow(
+      "GitHub API returned an invalid repository response.",
+    );
+  });
+
+  it("rejects malformed issue responses", async () => {
+    mockGitHubResponse([{ number: "invalid" }]);
+
+    await expect(createClient().getOpenIssues()).rejects.toThrow(
+      "GitHub API returned an invalid issue.",
+    );
+  });
+
+  it("rejects malformed workflow responses", async () => {
+    mockGitHubResponse({ workflow_runs: [{ id: "invalid" }] });
+
+    await expect(createClient().getFailedWorkflowRuns()).rejects.toThrow(
+      "GitHub API returned an invalid workflow run.",
+    );
+  });
+
+  it("sends a bearer token when configured", async () => {
+    mockGitHubResponse({
+      name: "repo",
+      full_name: "example/repo",
+      description: null,
+      html_url: "https://github.com/example/repo",
+      default_branch: "main",
+      visibility: "public",
     });
 
-    await expect(client.getRepository()).rejects.toThrow(
-      "GitHub CLI returned invalid JSON.",
+    await createClient(undefined, "test-github-token").getRepository();
+
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe(
+      "Bearer test-github-token",
     );
   });
 });

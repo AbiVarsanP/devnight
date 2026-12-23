@@ -29,3 +29,9 @@ runs/
 
 # Test coverage reports
 coverage/
+
+# Public hackathon run evidence
+!runs/
+runs/*
+!runs/night-shift-evidence/
+!runs/night-shift-evidence/**

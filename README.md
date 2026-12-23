@@ -62,6 +62,7 @@ Set these environment variables before starting DevNight:
 |---|---|---|
 | `DEVNIGHT_GITHUB_OWNER` | Yes | GitHub repository owner |
 | `DEVNIGHT_GITHUB_REPO` | Yes | Target repository name |
+| `DEVNIGHT_GITHUB_TOKEN` | No | Optional GitHub personal access token for authenticated API requests and higher rate limits |
 | `DEVNIGHT_WORKSPACE` | Yes | Local path to the target repository |
 | `DEVNIGHT_SCAN_INTERVAL_MS` | No | Interval between maintenance cycles; defaults to 300000 ms |
 
@@ -70,6 +71,7 @@ Example PowerShell configuration:
 ```powershell
 $env:DEVNIGHT_GITHUB_OWNER = "your-owner"
 $env:DEVNIGHT_GITHUB_REPO = "your-repository"
+$env:DEVNIGHT_GITHUB_TOKEN = "your-github-token"
 $env:DEVNIGHT_WORKSPACE = "C:\path\to\target-repository"
 $env:DEVNIGHT_SCAN_INTERVAL_MS = "300000"
 ```

@@ -15,6 +15,7 @@ export async function scanRepository(
     collectGitHubFindings({
       owner: config.githubOwner,
       repo: config.githubRepo,
+      token: config.githubToken,
     }),
     sonarToken
       ? collectSonarQubeFindings({

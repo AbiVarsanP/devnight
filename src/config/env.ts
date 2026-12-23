@@ -1,6 +1,7 @@
 export interface DevNightConfig {
   githubOwner: string;
   githubRepo: string;
+  githubToken?: string;
   workspacePath: string;
   scanIntervalMs: number;
 }
@@ -27,6 +28,7 @@ export function loadConfig(): DevNightConfig {
   return {
     githubOwner: requiredEnv("DEVNIGHT_GITHUB_OWNER"),
     githubRepo: requiredEnv("DEVNIGHT_GITHUB_REPO"),
+    githubToken: process.env.DEVNIGHT_GITHUB_TOKEN?.trim() || undefined,
     workspacePath: requiredEnv("DEVNIGHT_WORKSPACE"),
     scanIntervalMs,
   };

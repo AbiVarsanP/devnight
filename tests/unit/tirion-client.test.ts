@@ -89,6 +89,16 @@ describe("runTirion", () => {
         shell: false,
       }),
     );
+
+    const args = spawnMock.mock.calls[0]?.[1] as string[];
+
+    expect(args).toContain("--access");
+    expect(args).toContain("workspace");
+    expect(args).toContain("--shell-sandbox");
+    expect(args).toContain("required");
+    expect(args).toContain("--no-subagents");
+    expect(args).toContain("--prompt-permission-mode");
+    expect(args).toContain("fail-on-ask");
   });
 
   it("rejects a non-zero process exit", async () => {

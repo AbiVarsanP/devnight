@@ -112,7 +112,7 @@ describe("SonarQube Quality Gate", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("does not certify a dirty working tree", async () => {
+  it("keeps local verification separate from SonarQube on a dirty working tree", async () => {
     const fetchMock = createFetchMock("OK");
 
     const result = await checkSonarQubeQualityGate({

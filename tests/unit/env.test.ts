@@ -17,6 +17,7 @@ describe("DevNight configuration", () => {
     expect(loadConfig()).toEqual({
       githubOwner: "AbiVarsanP",
       githubRepo: "devnight-playground",
+      githubToken: undefined,
       workspacePath: "C:\\devnight-playground",
       scanIntervalMs: 300_000,
     });
@@ -48,5 +49,14 @@ describe("DevNight configuration", () => {
     expect(() => loadConfig()).toThrow(
       "Scan interval must be at least 60000 milliseconds.",
     );
+  });
+
+  it("loads an optional GitHub token", () => {
+    process.env.DEVNIGHT_GITHUB_OWNER = "AbiVarsanP";
+    process.env.DEVNIGHT_GITHUB_REPO = "devnight-playground";
+    process.env.DEVNIGHT_WORKSPACE = "C:\\devnight-playground";
+    process.env.DEVNIGHT_GITHUB_TOKEN = "test-github-token";
+
+    expect(loadConfig().githubToken).toBe("test-github-token");
   });
 });

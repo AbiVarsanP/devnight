@@ -247,8 +247,8 @@ export function createDevNightTools(
       try {
         const result = await executeCodingTask(task, {
           workspacePath: config.workspacePath,
-          maxModelRequests: 1,
-          timeoutMs: 120_000,
+          maxModelRequests: 6,
+          timeoutMs: 300_000,
         });
 
         output = {
@@ -336,12 +336,30 @@ export function createDevNightTools(
       }
 
       if (ledger && coding.task) {
+        const localChecksPassed = result.status === "passed";
+        const sonarStatus = result.sonarQubeGate.status;
+
+        const sonarRequiresReview =
+          !["passed", "not_configured", "not_applicable"].includes(
+            sonarStatus,
+          );
+
+        const ledgerStatus = !localChecksPassed
+          ? "failed"
+          : sonarRequiresReview
+            ? "awaiting_approval"
+            : "completed";
+
+        const ledgerSummary = !localChecksPassed
+          ? "Local quality verification failed."
+          : sonarRequiresReview
+            ? `Local verification passed, but SonarQube requires review: ${sonarStatus}. ${result.sonarQubeGate.message}`
+            : `Local verification passed. SonarQube status: ${sonarStatus}.`;
+
         await ledger.markFinished(
           coding.task.task.taskId,
-          result.status === "passed" ? "completed" : "failed",
-          result.status === "passed"
-            ? "Tirion changes passed quality inspection."
-            : "Quality inspection failed.",
+          ledgerStatus,
+          ledgerSummary,
         );
       }
 

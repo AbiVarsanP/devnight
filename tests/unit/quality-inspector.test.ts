@@ -1,11 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -62,7 +58,8 @@ describe("Quality Inspector", () => {
         return {
           status: "not_computed",
           projectKey: options.projectKey,
-          message: "Git analysis context is incomplete or working tree is dirty.",
+          message:
+            "Git analysis context is incomplete or working tree is dirty.",
         };
       }
 
@@ -99,7 +96,9 @@ describe("Quality Inspector", () => {
     });
 
     expect(result.checks).toHaveLength(3);
-    expect(result.checks.every((check) => check.status === "passed")).toBe(true);
+    expect(result.checks.every((check) => check.status === "passed")).toBe(
+      true,
+    );
     expect(spawnMock).toHaveBeenCalledTimes(6);
   });
 
@@ -126,9 +125,7 @@ describe("Quality Inspector", () => {
   });
 
   it("rejects an empty workspace path", async () => {
-    await expect(
-      inspectQuality({ workspacePath: " " }),
-    ).rejects.toThrow();
+    await expect(inspectQuality({ workspacePath: " " })).rejects.toThrow();
 
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -191,7 +188,7 @@ describe("Quality Inspector", () => {
     expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 
-    it("does not certify a dirty working tree", async () => {
+  it("keeps local verification separate from SonarQube on a dirty working tree", async () => {
     mockProcess();
     mockProcess();
     mockProcess();
@@ -205,7 +202,7 @@ describe("Quality Inspector", () => {
       sonarProjectKey: "test-project",
     });
 
-    expect(result.status).toBe("failed");
+    expect(result.status).toBe("passed");
     expect(result.sonarQubeGate.status).toBe("not_computed");
     expect(sonarGateMock).toHaveBeenCalledWith(
       expect.objectContaining({ workingTreeClean: false }),
@@ -226,7 +223,7 @@ describe("Quality Inspector", () => {
       sonarProjectKey: "test-project",
     });
 
-    expect(result.status).toBe("failed");
+    expect(result.status).toBe("passed");
     expect(result.sonarQubeGate.status).toBe("not_computed");
     expect(sonarGateMock).toHaveBeenCalledWith(
       expect.objectContaining({ branch: undefined }),
@@ -247,10 +244,36 @@ describe("Quality Inspector", () => {
       sonarProjectKey: "test-project",
     });
 
-    expect(result.status).toBe("failed");
+    expect(result.status).toBe("passed");
     expect(result.sonarQubeGate.status).toBe("not_computed");
     expect(sonarGateMock).toHaveBeenCalledWith(
       expect.objectContaining({ revision: undefined }),
     );
+  });
+
+  it("keeps local verification passed when SonarQube gate fails", async () => {
+    mockProcess();
+    mockProcess();
+    mockProcess();
+
+    mockProcess(0, "feature/test");
+    mockProcess(0, "abc123");
+    mockProcess(0, "");
+
+    sonarGateMock.mockResolvedValueOnce({
+      status: "failed",
+      projectKey: "test-project",
+      branch: "feature/test",
+      revision: "abc123",
+      message: "SonarQube Quality Gate failed.",
+    });
+
+    const result = await inspectQuality({
+      workspacePath: process.cwd(),
+      sonarProjectKey: "test-project",
+    });
+
+    expect(result.status).toBe("passed");
+    expect(result.sonarQubeGate.status).toBe("failed");
   });
 });

@@ -66,6 +66,11 @@ const sampleInput: MorningReportInput = {
       status: "passed",
       startedAt: "2026-12-20T01:00:00.000Z",
       completedAt: "2026-12-20T01:00:03.000Z",
+      sonarQubeGate: {
+        status: "not_computed",
+        projectKey: "AbiVarsanP_devnight-maintenance-lab",
+        message: "No matching SonarQube analysis found for this revision.",
+      },
       checks: [
         {
           name: "tests",
@@ -139,6 +144,18 @@ describe("Morning Reporter", () => {
     expect(report.markdown).toContain("No maintenance tasks.");
     expect(report.markdown).toContain(
       "No recovery events recorded.",
+    );
+  });
+
+  it("reports local verification and SonarQube status separately", () => {
+    const report = generateMorningReport(sampleInput);
+
+    expect(report.markdown).toContain("Local quality passed: 1");
+    expect(report.markdown).toContain(
+      "SonarQube gate: **NOT_COMPUTED**",
+    );
+    expect(report.markdown).toContain(
+      "No matching SonarQube analysis found for this revision.",
     );
   });
 });

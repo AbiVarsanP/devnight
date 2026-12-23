@@ -53,6 +53,10 @@ export async function runTirion(
       : "tirion.exe");
 
   const args = [
+    "--access", "workspace",
+    "--shell-sandbox", "required",
+    "--no-subagents",
+    "--prompt-permission-mode", "fail-on-ask",
     "--prompt", prompt,
     "--format", "jsonl",
     "--max-model-requests", String(maxModelRequests),

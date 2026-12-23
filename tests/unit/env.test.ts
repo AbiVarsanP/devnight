@@ -12,6 +12,7 @@ describe("DevNight configuration", () => {
     process.env.DEVNIGHT_GITHUB_OWNER = "AbiVarsanP";
     process.env.DEVNIGHT_GITHUB_REPO = "devnight-playground";
     process.env.DEVNIGHT_WORKSPACE = "C:\\devnight-playground";
+    delete process.env.DEVNIGHT_GITHUB_TOKEN;
     delete process.env.DEVNIGHT_SCAN_INTERVAL_MS;
 
     expect(loadConfig()).toEqual({

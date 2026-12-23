@@ -135,7 +135,11 @@ The implementation includes the supervisor, repository discovery, task prioritiz
 - TypeScript typechecking passed.
 - Production build passed.
 
-A real six-hour autonomous run and its interruption/restart demonstration remain to be demonstrated. SonarQube quality-gate integration is implemented; a successful live analysis and quality-gate demonstration for the submission branch remain to be verified.
+The six-hour unattended run completed with 69 successful supervisor cycles and zero cycle-level failures. Task-level outcomes were 0 completed, 7 failed, and 2 awaiting human approval due to execution limits and approval requirements.
+
+Durable workflow recovery was demonstrated across separate Node.js processes: the workflow resumed from a persisted checkpoint without repeating the completed scout step.
+
+SonarQube Cloud integration is implemented in CI. The main branch Quality Gate previously passed; a fresh analysis of the final integrated commit should be verified after merging.
 
 ## Hackathon Objective
 

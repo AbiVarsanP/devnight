@@ -17,7 +17,7 @@ jobs:
     name: Tests, Build and SonarQube
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
+      DEVNIGHT_GITHUB_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout repository
